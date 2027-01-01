@@ -7,6 +7,7 @@ task: using the application does not require changing it or preparing a release.
 
 | Task | Read |
 | --- | --- |
+| Install CLI, MCP, or wrapper from PyPI | [PyPI quick start](docs/use/pypi.md) |
 | Consume MCP natively or in Docker | [Use MCP](docs/use/mcp.md), [MCP reference](docs/reference/mcp.md) |
 | Consume CLI natively or in Docker | [Use the CLI](docs/use/cli.md), [CLI reference](docs/reference/cli.md) |
 | Use the one-shot wrapper | [Wrapper](docs/use/wrapper.md) |
@@ -51,6 +52,8 @@ how-to documents. Human and agent developers use the same implementation and che
     are authoritative; do not create a second implementation in a workflow.
 - Read release guidance before version changes. Application, action-envelope, and
     MCP SDK versions are distinct. Never move an existing release tag.
+- Keep installed commands in `pyproject.toml` aligned with the native launchers.
+    Run the shared `package` suite after changes to package data or entry points.
 - `build-for-release.sh` prepares metadata and validates; it does not commit, tag,
     push, or publish. Version tags trigger the release workflow. Registry/network errors
     mean availability is unknown, not that a version is free.

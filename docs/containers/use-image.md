@@ -9,9 +9,9 @@ how to acquire it independently of which interface you use.
 | `KQC_IMAGE` set to a tag or digest | Use that exact image if cached, otherwise pull it; never fall back to a local build |
 
 Releases publish `ghcr.io/ericwastaken/kustoquerycli` for Linux AMD64 and ARM64.
-Use an exact version such as `2.0.0` or the digest in the matching
+Use an exact version such as `2.1.0` or the digest in the matching
 [GitHub release](https://github.com/ericwastaken/KustoQueryCli/releases).
-Stable releases also update their minor alias (for example `2.0`); `latest` tracks
+Stable releases also update their minor alias (for example `2.1`); `latest` tracks
 the highest stable release. Release candidates have only an exact version tag.
 
 ## Select an existing image
@@ -20,7 +20,7 @@ Set the exact image reference for the launcher. Replace the placeholder with an
 existing compatible application image:
 
 ```bash
-export KQC_IMAGE='ghcr.io/ericwastaken/kustoquerycli:2.0.0'
+export KQC_IMAGE='ghcr.io/ericwastaken/kustoquerycli:2.1.0'
 ./docker/cli.sh python k2json.py --query '<table> | take 10' --database '<database>' --adxUrl 'https://<cluster>'
 ```
 
@@ -38,7 +38,7 @@ For an MCP client with per-server environment configuration:
         "kusto-query": {
             "command": "/absolute/path/to/KustoQueryCli/docker/mcp.sh",
             "env": {
-                "KQC_IMAGE": "ghcr.io/ericwastaken/kustoquerycli:2.0.0"
+                "KQC_IMAGE": "ghcr.io/ericwastaken/kustoquerycli:2.1.0"
             }
         }
     }

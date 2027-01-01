@@ -43,6 +43,16 @@ class VersionTests(unittest.TestCase):
 class RegistryTests(unittest.TestCase):
 
 
+    def setUp(self):
+        self.pypi = self.enterContext(patch.object(release, "published_files", return_value=None))
+
+
+    def test_existing_pypi_version_is_a_conflict(self):
+        self.pypi.return_value = {"wheel": "a" * 64}
+        with self.assertRaisesRegex(CheckFailure, "Version conflict: https://pypi.org"):
+            self.check(1, "ERROR: manifest unknown")
+
+
     def check(self, code, stderr, tags="", releases=None):
         response = subprocess.CompletedProcess([], code, stdout="", stderr=stderr)
         with patch.object(release, "git", return_value=tags), patch.object(release, "command", return_value=response):
@@ -109,6 +119,7 @@ class PreparationTests(unittest.TestCase):
         self.enterContext(patch.object(release, "find_python", return_value=sys.executable))
         self.enterContext(patch.object(release.shutil, "which", return_value="/usr/bin/tool"))
         self.python_checks = self.enterContext(patch.object(release, "check_python"))
+        self.package_checks = self.enterContext(patch.object(release, "check_package", return_value={}))
         self.docker_checks = self.enterContext(patch.object(release, "check_docker", return_value={"image_id": "sha256:test"}))
         self.output = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
         self.enterContext(contextlib.redirect_stderr(io.StringIO()))
@@ -141,6 +152,7 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(self.run_git("rev-parse", "HEAD"), head)
         self.assertEqual(self.run_git("tag", "--list"), "v1.3.0")
         self.assertEqual(self.python_checks.call_count, 2)
+        self.package_checks.assert_called_once()
         self.assertEqual(self.docker_checks.call_count, 2)
         self.assertEqual(self.conflicts.call_count, 2)
         self.assertEqual(json.loads((self.root / "kusto_query_cli/assets/examples/QUERY.success.json").read_text())["metadata"]["wrapper_version"], "1.3.1")

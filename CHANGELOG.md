@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0
+
+- Install the CLI, MCP stdio server, and one-shot wrapper from PyPI as `kusto-query-cli`.
+- Build and test the wheel and source distribution in preflight and CI.
+- Publish tested distributions with PyPI Trusted Publishing and verify their SHA-256
+    hashes before completing the matching GHCR and GitHub releases.
+
 ## 2.0.0
 
 - Consolidate Docker tooling under `docker/`, MCP assets inside the package, and detailed guides under `docs/`; document host launcher path migration.

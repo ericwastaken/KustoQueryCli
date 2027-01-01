@@ -1,7 +1,13 @@
 # Use the CLI
 
-Use `k2json.py` for JSON records or `k2csv.py` for CSV. Both accept a query string,
+Use `k2json` for JSON records or `k2csv` for CSV. Both accept a query string,
 a query file, or stdin and require a database and ADX cluster URL.
+
+## PyPI
+
+Follow the [PyPI quick start](pypi.md) to install and sign in. Replace
+`python k2json.py` and `python k2csv.py` below with `k2json` and `k2csv`.
+Use `kusto-query-cli --version` to check the installed version.
 
 ## Native Python
 

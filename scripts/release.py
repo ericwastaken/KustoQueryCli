@@ -15,8 +15,9 @@ import subprocess
 import sys
 import uuid
 
+from pypi_release import project_url, published_files
 from release_checks import (
-    CheckFailure, ROOT, Runner, check_docker, check_metadata, check_python,
+    CheckFailure, ROOT, Runner, check_docker, check_metadata, check_package, check_python,
     find_python, matrix, write_json,
 )
 
@@ -98,7 +99,8 @@ def untracked_inputs(root):
         if "__pycache__" in Path(path).parts or path.endswith(".pyc"):
             continue
         included = any(fnmatch.fnmatch(path, pattern) or path.startswith(pattern.rstrip("/") + "/") for pattern in patterns)
-        if included or path.startswith(("tests/", "scripts/", ".github/")) or path.endswith((".py", ".sh")):
+        if (included or path in ("pyproject.toml", "README.md", "docs/use/pypi.md")
+                or path.startswith(("tests/", "scripts/", ".github/")) or path.endswith((".py", ".sh"))):
             unsafe.append(path)
     if paths != [""]:
         print("Untracked files are excluded from the validation snapshot.")
@@ -150,6 +152,8 @@ def check_conflicts(root, repo, version, releases):
             "Verify Docker's GHCR login and package read access, then retry. "
             "An authorization failure, including for a package not created yet, does not prove a version is free."
         )
+    if published_files(version) is not None:
+        raise CheckFailure(f"Version conflict: {project_url(version)} already exists.")
     return image
 
 
@@ -232,7 +236,8 @@ def instructions(repo, version, base_branch):
         f"    git tag -a {tag} -m 'Release {tag}'\n"
         f"    git push origin {tag}\n\n"
         f"Expected image: ghcr.io/{repo.lower()}:{version}\n"
-        "Watch the Release workflow: it validates uploaded images and publishes the matching GitHub release.\n"
+        f"Expected PyPI release: {project_url(version)}\n"
+        "Watch the Release workflow verify PyPI and GHCR before announcing the GitHub release.\n"
         "For a new GHCR package, set its visibility to public and rerun failed jobs if instructed.\n"
         "These local checks are preparation evidence; GitHub must test and publish the final merged commit.\n"
     )
@@ -345,6 +350,7 @@ def main(argv=None, root=ROOT):
         source = output / "source"
         snapshot(root, source)
         runner = Runner(source, output / "checks")
+        report["pypi_sha256"] = check_package(runner, interpreters[config["python"][0]["python"]])
         for row in config["python"]:
             check_python(runner, row, interpreters[row["python"]])
         for row in config["docker"]:

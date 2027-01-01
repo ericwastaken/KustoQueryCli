@@ -1,7 +1,7 @@
 # CLI reference
 
-`python k2json.py` writes a JSON array of records. `python k2csv.py` writes CSV.
-Both use the same arguments and Azure CLI authentication.
+`kusto-query-cli`, `k2json` and `python k2json.py` write a JSON array of records.
+`k2csv` and `python k2csv.py` write CSV. All use the same arguments and Azure CLI authentication.
 
 | Argument | Meaning |
 | --- | --- |
@@ -13,6 +13,7 @@ Both use the same arguments and Azure CLI authentication.
 | `--use-socks5 HOST:PORT` | SOCKS5 proxy |
 | `--use-socks5-dns` | Resolve DNS through the SOCKS proxy |
 | `--help` | Show argument help |
+| `--version` | Show the application version and exit |
 
 Precedence is `--query`, then `--queryFile`, then piped stdin. Prefer a single
 source to make intent clear. Query-file paths are resolved in the executing

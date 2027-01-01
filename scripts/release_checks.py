@@ -1,6 +1,7 @@
 """Release checks shared by local preparation and GitHub Actions (stdlib only)."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from zipfile import ZipFile
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,7 +42,7 @@ class Runner:
         self.results = []
 
 
-    def run(self, name, command, timeout=1200):
+    def run(self, name, command, timeout=1200, *, cwd=None):
         logfile = self.output / f"{len(self.results) + 1:02d}-{name}.log"
         print(f"Checking {name} (log: {logfile})", flush=True)
         started = time.monotonic()
@@ -48,10 +50,11 @@ class Runner:
         self.results.append(result)
         try:
             with logfile.open("w") as stream:
+                env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "MCP_LOG_LEVEL": "CRITICAL"}
+                env.pop("PYTHONPATH", None)
                 process = subprocess.Popen(
-                    result["command"], cwd=self.root, stdout=stream, stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                    env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "MCP_LOG_LEVEL": "CRITICAL"},
+                    result["command"], cwd=cwd or self.root, stdout=stream, stderr=subprocess.STDOUT,
+                    start_new_session=True, env=env,
                 )
                 try:
                     code = process.wait(timeout=timeout)
@@ -130,6 +133,73 @@ def check_python(runner, row, interpreter):
         runner.run(f"python-{version}-legacy-stdio", [legacy, "tests/integration/mcp_smoke.py", runtime, "mcp-stdio-server.py"], timeout=180)
 
 
+def python_version(version):
+    return str(version).replace("-rc.", "rc")
+
+
+def distribution_hashes(dist, version):
+    stem = f"kusto_query_cli-{python_version(version)}"
+    expected = [stem + "-py3-none-any.whl", stem + ".tar.gz"]
+    if sorted(path.name for path in dist.iterdir()) != expected:
+        raise CheckFailure(f"Expected only {expected} in {dist}.")
+    return {name: hashlib.sha256((dist / name).read_bytes()).hexdigest() for name in expected}
+
+
+def check_package(runner, interpreter):
+    version = check_metadata(runner.root)
+    with tempfile.TemporaryDirectory(prefix="kqc-package-") as directory:
+        base = Path(directory)
+        src = base / "source"
+        # Build from explicit inputs even when run against a developer checkout.
+        package = runner.root / "kusto_query_cli"
+        files = [path.relative_to(runner.root) for path in package.rglob("*.py")]
+        files.extend(path.relative_to(runner.root) for path in (package / "assets").rglob("*")
+                     if path.is_file() and (path.suffix == ".json" or path.name in
+                                            ("mcp-wrapper-version", "mcp-protocol-version")))
+        for relative in [*files, "pyproject.toml", "requirements.txt", "LICENSE", "README.md", "docs/use/pypi.md"]:
+            (src / relative).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(runner.root / relative, src / relative)
+        tools = base / "tools/bin/python"
+        dist = base / "dist"
+        runner.run("build-venv", [interpreter, "-m", "venv", base / "tools"])
+        runner.run("build-tools", [tools, "-m", "pip", "install", "build", "twine"])
+        # The default build makes the wheel from the sdist, exercising both archives.
+        runner.run("build", [tools, "-m", "build", "--outdir", dist, src], cwd=base)
+        hashes = distribution_hashes(dist, version)
+        artifacts = sorted(dist.iterdir())
+        runner.run("metadata", [tools, "-m", "twine", "check", "--strict", *artifacts])
+        with ZipFile(artifacts[0]) as wheel:
+            for relative in files:
+                if relative.as_posix() not in wheel.namelist() or wheel.read(str(relative)) != (src / relative).read_bytes():
+                    raise CheckFailure(f"Missing or changed wheel resource: {relative}")
+        for artifact in artifacts:
+            kind = "wheel" if artifact.suffix == ".whl" else "sdist"
+            bin_dir = base / kind / "bin"
+            python = bin_dir / "python"
+            runner.run(f"{kind}-venv", [interpreter, "-m", "venv", bin_dir.parent])
+            runner.run(f"{kind}-install", [python, "-m", "pip", "install", artifact], cwd=base)
+            runner.run(f"{kind}-dependencies", [python, "-m", "pip", "check"], cwd=base)
+            for command in ("kusto-query-cli", "k2json", "k2csv"):
+                actual = runner.run(f"{kind}-{command}", [bin_dir / command, "--version"], cwd=base)
+                if actual.strip() != version:
+                    raise CheckFailure(f"{command} returned the wrong application version.")
+            runner.run(f"{kind}-wrapper", [python, "-c", (
+                "import json, subprocess, sys; "
+                "data = json.loads(subprocess.check_output([sys.argv[1]], input=b'{}')); "
+                "assert data['error']['code'] in ('UNKNOWN_ACTION', 'AZ_CLI_NOT_FOUND'), data; "
+                "assert data['metadata']['wrapper_version'] == sys.argv[2], data"
+            ), bin_dir / "kusto-wrapper", version], cwd=base, timeout=60)
+            runner.run(f"{kind}-stdio", [python, runner.root / "tests/integration/mcp_smoke.py",
+                                         bin_dir / "kusto-mcp"], cwd=base, timeout=180)
+        output = runner.output / "dist"
+        output.mkdir(exist_ok=True)
+        for artifact in artifacts:
+            shutil.copy2(artifact, output)
+        if distribution_hashes(output, version) != hashes:
+            raise CheckFailure("Package output changed during validation.")
+        return hashes
+
+
 def check_docker(runner, platform, interpreter, existing_image=None):
     architecture = platform.split("/")[-1]
     # Unique tags avoid overwriting a developer's existing runtime images.
@@ -175,7 +245,7 @@ def check_docker(runner, platform, interpreter, existing_image=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=["matrix", "metadata", "python", "docker"])
+    parser.add_argument("suite", choices=["matrix", "metadata", "python", "package", "docker"])
     parser.add_argument("--python-version")
     parser.add_argument("--platform")
     parser.add_argument("--image", help="Validate an existing registry image instead of building")
@@ -189,7 +259,10 @@ def main():
     if args.suite == "metadata":
         return
     runner = Runner(ROOT, args.output.resolve())
-    if args.suite == "python":
+    if args.suite == "package":
+        hashes = check_package(runner, find_python(config["python"][0]["python"]))
+        write_json(runner.output / "package.json", hashes)
+    elif args.suite == "python":
         row = next((row for row in config["python"] if row["python"] == args.python_version), None)
         if row is None:
             parser.error("--python-version must name a configured matrix entry")
