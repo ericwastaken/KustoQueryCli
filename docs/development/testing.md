@@ -34,11 +34,18 @@ and [.github/workflows/test.yml](../../.github/workflows/test.yml) use the same
 
 ```bash
 python scripts/release_checks.py metadata
+python scripts/release_checks.py package
 python scripts/release_checks.py python --python-version 3.12
 python scripts/release_checks.py python --python-version 3.13
 python scripts/release_checks.py docker --platform linux/amd64
 python scripts/release_checks.py docker --platform linux/arm64
 ```
+
+The package suite builds a wheel from the source archive, runs strict Twine
+checks and compares packaged code and assets with the originals. It installs
+both archives into separate clean environments and exercises all five commands
+outside the checkout. Inspect `.release/ci-checks/dist/` and `package.json`.
+Use a fresh `--output` directory when testing a different version.
 
 Select suites relevant to a change; validate all matrix rows for a release. The
 runner creates isolated dependency environments, builds local images, checks

@@ -4,6 +4,7 @@ import sys
 import re
 from kusto_query_cli.core.query import execute_adx_query
 from kusto_query_cli.core.auth import check_azure_cli_logged_in
+from kusto_query_cli.resources import load_version
 
 """
 CLI runner: Common runner logic for Kusto CLI scripts.
@@ -41,6 +42,7 @@ def k2run():
     """
     # Parse command-line arguments
     parser = argparse.ArgumentParser(description='Query Azure Data Explorer from a query file and output results.')
+    parser.add_argument('--version', action='version', version=load_version())
     parser.add_argument('--queryFile', type=str, required=False, help='Full path to the query text file.')
     parser.add_argument('--query', type=str, required=False, help='The query string itself.')
     parser.add_argument('--database', type=str, required=True, help='The name of the database to query against.')

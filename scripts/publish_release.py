@@ -1,4 +1,4 @@
-"""Tag-triggered GHCR and GitHub publisher; local preparation never calls this."""
+"""Tag-triggered PyPI, GHCR and GitHub release coordination."""
 
 import argparse
 import base64
@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from release import Version, api, command, git
+from pypi_release import verify_publication
 from release_checks import CheckFailure, ROOT, Runner, check_docker, check_metadata, find_python, matrix, write_json
 
 
@@ -56,7 +57,7 @@ def context(tag):
         raise CheckFailure("Release tag must be v<canonical application version>.")
     repository = os.environ["GITHUB_REPOSITORY"]
     commit = git("rev-parse", "HEAD")
-    if git("rev-parse", f"{tag}^{{commit}}") != commit:
+    if git("rev-parse", f"refs/tags/{tag}^{{commit}}") != commit:
         raise CheckFailure("Checkout does not match the immutable release tag.")
     git("fetch", "origin", "+refs/heads/*:refs/remotes/origin/*")
     branches = git("branch", "-r", "--contains", commit).splitlines()
@@ -178,6 +179,7 @@ def finish(tag, directory):
     package = repository.lower()
     image = f"ghcr.io/{package}"
     reports = collect_reports(directory, version, commit)
+    pypi = verify_publication(version, directory / "dist")
     existing = registry_manifest(package, str(version))
     if existing is None:
         command(["docker", "buildx", "imagetools", "create", "--tag", f"{image}:{version}",
@@ -198,6 +200,7 @@ def finish(tag, directory):
     manifest = {
         "version": str(version), "commit": commit, "image": image, "digest": existing["digest"],
         "platforms": reports,
+        "pypi": pypi,
         "workflow": f"https://github.com/{repository}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
     }
     with tempfile.TemporaryDirectory(prefix="kqc-publish-") as temporary:
@@ -205,15 +208,16 @@ def finish(tag, directory):
         asset = base / "release-manifest.json"
         notes = base / "notes.md"
         write_json(asset, manifest)
-        notes.write_text(release_notes(version, repository, commit, existing["digest"]))
+        notes.write_text(release_notes(version, repository, commit, existing["digest"])
+                         + f"\n[PyPI]({pypi['url']}) install with `pipx install kusto-query-cli=={pypi['version']}`.\n")
         if current and not current["draft"]:
             downloaded = base / "published"
             downloaded.mkdir()
             command(["gh", "release", "download", tag, "--repo", repository,
                      "--pattern", asset.name, "--dir", str(downloaded)])
             previous = json.loads((downloaded / asset.name).read_text())
-            if any(previous.get(key) != manifest[key] for key in ("version", "commit", "image", "digest")):
-                raise CheckFailure("Published GitHub release conflicts with this image/source.")
+            if any(previous.get(key) != manifest[key] for key in ("version", "commit", "image", "digest", "pypi")):
+                raise CheckFailure("Published GitHub release conflicts with this image, source or PyPI package.")
         else:
             if current is None:
                 command(["gh", "release", "create", tag, "--repo", repository, "--verify-tag", "--draft",
@@ -237,13 +241,16 @@ def finish(tag, directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=["prepare", "image", "finish"])
+    parser.add_argument("stage", choices=["prepare", "package", "image", "finish"])
     parser.add_argument("--tag", required=True)
     parser.add_argument("--platform")
     parser.add_argument("--output", type=Path, default=ROOT / ".release/publish")
     args = parser.parse_args()
     if args.stage == "prepare":
         prepare(args.tag)
+    elif args.stage == "package":
+        version, _, _ = context(args.tag)
+        verify_publication(version, args.output / "dist", before_upload=True)
     elif args.stage == "image":
         publish_image(args.tag, args.platform, args.output)
     else:

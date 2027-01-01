@@ -20,7 +20,6 @@ concurrency:
 
 env:
     RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-    GH_TOKEN: ${{ github.token }}
 
 jobs:
     prepare:
@@ -30,9 +29,10 @@ jobs:
             python: ${{ steps.prepare.outputs.python }}
             docker: ${{ steps.prepare.outputs.docker }}
         steps:
+            - name: Require the release tag as the workflow ref
+              run: test "$GITHUB_REF" = "refs/tags/$RELEASE_TAG"
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
               with:
-                  ref: ${{ env.RELEASE_TAG }}
                   fetch-depth: 0
             - id: prepare
               run: python3 scripts/publish_release.py prepare --tag "$RELEASE_TAG"
@@ -46,8 +46,6 @@ jobs:
             matrix: ${{ fromJSON(needs.prepare.outputs.python) }}
         steps:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-              with:
-                  ref: ${{ env.RELEASE_TAG }}
             - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
               with:
                   python-version: ${{ matrix.python }}
@@ -60,8 +58,36 @@ jobs:
               if: failure()
               run: find .release/ci-checks -name '*.log' -exec tail -n 80 {} \;
 
+    package:
+        needs: prepare
+        runs-on: ubuntu-24.04
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+              with:
+                  fetch-depth: 0
+            - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+              with:
+                  python-version: '3.12'
+                  cache: pip
+            - name: Build and test both Python distributions
+              run: python scripts/release_checks.py package
+            - name: Reject conflicting PyPI files before upload
+              run: python scripts/publish_release.py package --tag "$RELEASE_TAG" --output .release/ci-checks
+            - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+              with:
+                  name: distributions
+                  path: .release/ci-checks/dist/
+                  if-no-files-found: error
+                  include-hidden-files: true
+            - name: Show check logs on failure
+              if: failure()
+              run: find .release/ci-checks -name '*.log' -exec tail -n 80 {} \;
+
     image:
-        needs: [prepare, python]
+        needs: [prepare, python, package]
+        env:
+            GH_TOKEN: ${{ github.token }}
         runs-on: ${{ matrix.runner }}
         timeout-minutes: 35
         permissions:
@@ -73,7 +99,6 @@ jobs:
         steps:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
               with:
-                  ref: ${{ env.RELEASE_TAG }}
                   fetch-depth: 0
             - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
               with:
@@ -95,8 +120,29 @@ jobs:
               if: failure()
               run: find .release/publish -name '*.log' -exec tail -n 80 {} \;
 
+    pypi:
+        needs: [package, image]
+        runs-on: ubuntu-24.04
+        timeout-minutes: 10
+        environment:
+            name: pypi
+            url: https://pypi.org/project/kusto-query-cli/
+        permissions:
+            id-token: write
+        steps:
+            - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+              with:
+                  name: distributions
+                  path: dist
+            - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+              with:
+                  # Partial retries are safe only with the hash checks on both sides.
+                  skip-existing: true
+
     publish:
-        needs: image
+        needs: [image, pypi]
+        env:
+            GH_TOKEN: ${{ github.token }}
         runs-on: ubuntu-24.04
         timeout-minutes: 10
         permissions:
@@ -105,12 +151,15 @@ jobs:
         steps:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
               with:
-                  ref: ${{ env.RELEASE_TAG }}
                   fetch-depth: 0
             - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
               with:
                   pattern: image-*
                   path: .release/publish
+            - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+              with:
+                  name: distributions
+                  path: .release/publish/dist
             - name: Authenticate to GHCR
               run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
             - name: Publish tested multi-platform image and matching GitHub release

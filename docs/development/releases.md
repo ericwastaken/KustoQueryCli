@@ -17,6 +17,7 @@ local checks may require Docker emulation for the other architecture.
     to see draft releases. Use `gh auth status` and `gh auth switch` to select an account.
 - Docker Engine/Desktop and Buildx capable of building and running Linux AMD64 and ARM64.
 - Read access to the GHCR package through Docker's registry credentials.
+- Access to the public PyPI JSON API. Local checks require no publishing credentials.
 
 Docker Desktop normally provides cross-architecture execution on macOS. On Linux,
 configure emulation or a builder supporting both platforms. Missing prerequisites
@@ -35,8 +36,10 @@ messages since the current version tag: `feat:` suggests minor; `BREAKING CHANGE
 or `type!:` suggests major; otherwise patch. This is a suggestion, not analysis of
 whether code changes are breaking. An unpublished prepared version is recommended unchanged.
 
-Local/fetched remote tags, GitHub releases including drafts, and the exact GHCR tag
-must be unused. Registry permission/network errors stop preparation. GHCR can return
+Local/fetched remote tags, GitHub releases including drafts, the exact GHCR tag
+and the PyPI version must be unused. PyPI normalizes `X.Y.Z-rc.N` to `X.Y.ZrcN`.
+Only HTTP 404 from the version endpoint counts as absent. Registry permission/network
+errors stop preparation. GHCR can return
 403 for a package not created yet; the script reports an incomplete check instead of
 assuming the version is free. Authenticate Docker to GHCR for first-time setup;
 package visibility is verified again before the publisher announces a release.
@@ -69,11 +72,14 @@ and Python caches are excluded from the tracked-file validation snapshot.
 2. Application, manifest, Docker, and canonical response-example versions, plus the
     changelog entry. Usage guides reference canonical metadata instead of copying
     release-version literals into commands.
-3. Both configured Python/MCP combinations, all tests, dependency checks, modern and
+3. Build the source archive and wheel, check metadata, compare assets and test
+    isolated installations. The package reads its dependencies from `requirements.txt`
+    and version from `kusto_query_cli/assets/mcp-wrapper-version`.
+4. Both configured Python/MCP combinations, all tests, dependency checks, modern and
     legacy sessions, and actual MCP 1.x clients.
-4. Both Linux image architectures, Azure CLI, dependencies, and modern/legacy/MCP 1.x
+5. Both Linux image architectures, Azure CLI, dependencies, and modern/legacy/MCP 1.x
     sessions against each built image's immutable local ID.
-5. Unchanged source, refreshed remote state, and version availability again.
+6. Unchanged source, refreshed remote state, and version availability again.
 
 Live Azure login and cloud queries are not exercised. Auth/query/proxy regression
 checks use mocks. Local image IDs are evidence, not GHCR manifest digests; images
@@ -105,13 +111,17 @@ Pushing `vX.Y.Z` or `vX.Y.Z-rc.N` triggers `.github/workflows/release.yml`:
 
 1. Verify the tag matches canonical metadata and points to a commit already merged
     into `main` or `maintenance/X.Y`.
-2. Run the shared Python/MCP matrix against that tagged commit.
+2. Run the shared Python/MCP matrix and package checks against that tagged commit.
+    Save both tested distributions as one Actions artifact.
 3. Build each architecture on its native runner, upload a commit-specific candidate,
     then pull and validate its immutable registry digest with the shared Docker checks.
-4. Combine only the passing architecture digests into the exact version tag and
+4. Publish the tested distributions to PyPI from a dedicated job with no checkout.
+    Verify both public SHA-256 hashes before promoting images.
+5. Combine only the passing architecture digests into the exact version tag and
     verify anonymous registry access.
-5. Attach `release-manifest.json` (source commit, index and architecture digests,
-    dependencies, and workflow URL) to a matching GitHub release and publish it.
+6. Attach `release-manifest.json` (source commit, index and architecture digests,
+    PyPI URL and hashes, dependencies and workflow URL) to a matching GitHub release
+    and publish it.
 
 Stable versions update their minor alias only when they are the newest stable
 version in that minor series. Only the highest stable version updates `latest`
@@ -122,7 +132,19 @@ The workflow uses `GITHUB_TOKEN`, with package write permission in publishing jo
 and repository write permission only in the final job. No long-lived publishing
 secret is required. All release runs are serialized to protect mutable aliases.
 
-### First package publication
+### One-time PyPI setup
+
+Create the GitHub Actions environment `pypi` with a deployment policy allowing
+only tags matching `v*`. In [PyPI publishing settings](https://pypi.org/manage/account/publishing/),
+add a pending GitHub Trusted Publisher for the new project `kusto-query-cli`.
+Use owner `ericwastaken`, repository `KustoQueryCli`, workflow filename
+`release.yml`, and environment `pypi`. Linking an account alone does not create
+this rule. Only the upload job receives `id-token: write`. No API token is stored.
+
+The first successful upload creates the project. A pending publisher does not
+reserve the name. Check the project's publisher settings after the first release.
+
+### First GHCR publication
 
 GitHub creates new GHCR packages as private. After the first candidate upload,
 set the `kustoquerycli` package's visibility to public in its GitHub package settings.
@@ -131,13 +153,20 @@ Rerun failed jobs after correcting visibility. This is a one-time registry setup
 
 ### Publishing recovery
 
-Rerun failed jobs, or dispatch the Release workflow with the existing tag. Keep
-release tags fixed. Successful commit-specific architecture candidates are reused
+Prefer **Re-run failed jobs** on the original run. This reuses the exact tested
+distributions. A partial PyPI upload can resume when every existing filename and
+hash matches. Different files stop publication. Never replace or delete PyPI
+files to force a retry. A fresh build can produce different hashes even at the
+same commit.
+
+If a new run is needed before PyPI upload, select the same tag for the workflow
+ref and tag input, for example `gh workflow run release.yml --ref v2.1.0 -f tag=v2.1.0`.
+Keep release tags fixed. Successful commit-specific architecture candidates are reused
 and retested rather than rebuilt. Exact version tags are accepted only when they
 contain the tested digests; conflicts stop publication. Existing published releases
 must have a matching manifest asset and are not rewritten. Draft releases can be
 completed after an interrupted upload. GitHub release publication happens last;
-a failed run may leave candidate or version images in GHCR before announcement.
+a failed run may leave public PyPI files or GHCR images before announcement.
 
 Use the workflow URL to inspect failures. Never delete or move a released tag to
 make a conflict disappear. Retain referenced candidate manifests because the

@@ -4,6 +4,23 @@ Choose native Python or Docker below. Both expose the same tools over stdio.
 MCP clients start the process and handle protocol initialization; do not type
 wrapper action envelopes directly into the server's stdin.
 
+## PyPI
+
+See the [PyPI quick start](pypi.md) for an installed `kusto-mcp` configuration.
+To run directly with uv, install Azure CLI separately, use `az login`, and set
+the following server entry in your client's `mcpServers` object. Ensure the client
+can find both `uvx` and `az` on PATH.
+
+```json
+{
+    "kusto-query": {
+        "command": "uvx",
+        "args": ["--from", "kusto-query-cli==2.1.0", "kusto-mcp"],
+        "env": {"MCP_AZURE_AUTH_MODE": "host_shared"}
+    }
+}
+```
+
 ## Docker
 
 Clone the repository and start Docker:
@@ -16,7 +33,7 @@ cd KustoQueryCli
 
 The build step is optional: the launcher builds the local image if it is absent.
 For an explicit image instead, see [Use a container image](../containers/use-image.md).
-Set `KQC_IMAGE=ghcr.io/ericwastaken/kustoquerycli:2.0.0` to use the released image.
+Set `KQC_IMAGE=ghcr.io/ericwastaken/kustoquerycli:2.1.0` to use the released image.
 
 For a client using an `mcpServers` configuration, merge this entry into its existing
 configuration. Replace the path with your actual checkout location:

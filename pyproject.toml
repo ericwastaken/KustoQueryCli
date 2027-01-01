@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kusto-query-cli"
+description = "Query Azure Data Explorer with KQL from a JSON/CSV CLI or an MCP stdio server"
+readme = "docs/use/pypi.md"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["azure", "kusto", "adx", "kql", "mcp"]
+requires-python = ">=3.12"
+dynamic = ["version", "dependencies"]
+
+[project.urls]
+Repository = "https://github.com/ericwastaken/KustoQueryCli"
+Documentation = "https://github.com/ericwastaken/KustoQueryCli#choose-your-task"
+Issues = "https://github.com/ericwastaken/KustoQueryCli/issues"
+Changelog = "https://github.com/ericwastaken/KustoQueryCli/blob/main/CHANGELOG.md"
+
+[project.scripts]
+kusto-query-cli = "kusto_query_cli.cli.runner:main"
+k2json = "kusto_query_cli.cli.runner:main"
+k2csv = "kusto_query_cli.entrypoints:csv_main"
+kusto-mcp = "kusto_query_cli.entrypoints:stdio_main"
+kusto-wrapper = "kusto_query_cli.mcp.wrapper:main"
+
+[tool.setuptools.dynamic]
+version = {file = "kusto_query_cli/assets/mcp-wrapper-version"}
+dependencies = {file = "requirements.txt"}
+
+[tool.setuptools.packages.find]
+include = ["kusto_query_cli", "kusto_query_cli.*"]
+
+[tool.setuptools.package-data]
+kusto_query_cli = ["assets/*", "assets/**/*.json"]

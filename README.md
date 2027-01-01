@@ -4,6 +4,21 @@ Query Azure Data Explorer (ADX) from an MCP client or a command line. The CLI
 produces JSON or CSV; the MCP server exposes query, authentication, proxy, and
 contract-discovery tools. Both use Azure CLI authentication.
 
+## Install from PyPI
+
+With Python 3.12+ and Azure CLI on your PATH, install once with pipx or run
+directly with `uvx kusto-query-cli --help`.
+
+```bash
+pipx install kusto-query-cli
+kusto-query-cli --version
+az login
+```
+
+Use `kusto-query-cli` or `k2json` for JSON, `k2csv` for CSV, `kusto-mcp`
+for MCP over stdio, and `kusto-wrapper` for a one-shot JSON action.
+See [PyPI quick start](docs/use/pypi.md) for pip, uv, and client configuration.
+
 ## Choose your task
 
 | I want to... | Start here |
@@ -22,7 +37,7 @@ Native use requires Python 3.12+ and Azure CLI. Docker includes both. You need a
 Azure identity authorized for your cluster and the cluster URL/database to query.
 
 Docker launchers build locally by default. They can also select an existing image
-explicitly with `KQC_IMAGE=ghcr.io/ericwastaken/kustoquerycli:2.0.0`. Releases publish
+explicitly with `KQC_IMAGE=ghcr.io/ericwastaken/kustoquerycli:2.1.0`. Releases publish
 Linux AMD64 and ARM64 images to GHCR. See the [image guide](docs/containers/use-image.md).
 
 ## Shared guidance

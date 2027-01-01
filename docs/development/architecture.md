@@ -5,6 +5,7 @@ responsibility so native/Docker and human/agent workflows use the same code.
 
 | Layer | Location | Responsibility |
 | --- | --- | --- |
+| PyPI commands | `pyproject.toml`, `kusto_query_cli/entrypoints.py` | Expose the existing CLI, stdio server and wrapper from installed distributions |
 | CLI entry points | `k2json.py`, `k2csv.py` | Preserve launch commands and select output format |
 | CLI adapter | `kusto_query_cli/cli/runner.py` | Arguments, input selection, CLI behavior |
 | MCP entry point | `mcp-stdio-server.py` | Start the long-running stdio server |

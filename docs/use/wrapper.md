@@ -5,7 +5,9 @@ a JSON response envelope, and exits. Use it for scripts that want the action
 contract without an MCP client. For a long-running MCP connection, use
 [Use MCP](mcp.md).
 
-Complete [Native setup](cli.md#native-python), then run from the repository root:
+After [installing from PyPI](pypi.md), try
+`printf '%s\n' '{"action":"MANIFEST"}' | kusto-wrapper` from any directory.
+For a source checkout, complete [Native setup](cli.md#native-python) and run from the repository root:
 
 ```bash
 printf '%s\n' '{"action":"AUTH_STATUS"}' | python mcp-wrapper.py
